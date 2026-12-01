@@ -1,0 +1,65 @@
+name: Build TouchTune overlay module
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Build module
+        run: |
+          set -e
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          PLAT=$(ls -d "$ANDROID_HOME"/platforms/android-* | grep -E 'android-[0-9]+$' | sort -V | tail -1)
+          echo "build-tools: $BT"
+          echo "platform: $PLAT"
+
+          mkdir -p overlay/res/values out/system/product/overlay
+
+          cat > overlay/AndroidManifest.xml <<'XML'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+              package="com.touchtune.overlay">
+              <overlay android:targetPackage="android"
+                       android:isStatic="true"
+                       android:priority="99" />
+          </manifest>
+          XML
+
+          cat > overlay/res/values/config.xml <<'XML'
+          <resources>
+              <dimen name="config_viewConfigurationTouchSlop">1dp</dimen>
+              <integer name="config_viewMinFlingVelocity">20</integer>
+              <integer name="config_viewMaxFlingVelocity">17000</integer>
+          </resources>
+          XML
+
+          cat > out/module.prop <<'PROP'
+          id=touchtune_overlay
+          name=TouchTune Overlay
+          version=v1.0
+          versionCode=1
+          author=Hilal
+          description=Touch slop 4dp and fling velocity overlay.
+          PROP
+
+          "$BT/aapt2" compile --dir overlay/res -o compiled.zip
+          "$BT/aapt2" link -o unsigned.apk -I "$PLAT/android.jar" \
+            --manifest overlay/AndroidManifest.xml \
+            --min-sdk-version 28 --target-sdk-version 34 \
+            --version-code 1 --version-name 1.0 compiled.zip
+
+          keytool -genkeypair -keystore ks.jks -storepass android -keypass android \
+            -alias k -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=TouchTune"
+          "$BT/apksigner" sign --ks ks.jks --ks-pass pass:android --key-pass pass:android \
+            --out out/system/product/overlay/TouchTune.apk unsigned.apk
+
+          cd out
+          zip -r ../reem.zip .
+
+      - name: Upload module
+        uses: actions/upload-artifact@v4
+        with:
+          name: TouchTune_Overlay_Module
+          path: reem.zip
